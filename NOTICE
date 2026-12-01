@@ -15,7 +15,7 @@ NOTICE
   principles/ 下的 10 个 .md 文件：
     文件头前 3 行，即以「- 什么时候读：」「- 约束哪个动作：」「- 违反的典型症状：」
     开头的三行中文导读 —— 为本项目新增。
-    第 4 行起的正文 —— 为上游原文，原样保留（仅去掉 YAML frontmatter）,
+    第 4 行起的正文 —— 为上游原文，原样保留（仅去掉 YAML frontmatter），
     未改写、未删减、未翻译。
 
   其余文件（本 NOTICE 自身除外）：为本项目原创。
@@ -23,7 +23,7 @@ NOTICE
 三、变更记录
 
   相对上游做的全部改动只有两处，都不触碰正文：
-    1. 在每个 principles/*.md 的文件头新增上述 3 行中文导读;
+    1. 在每个 principles/*.md 的文件头新增上述 3 行中文导读；
     2. 去掉上游 SKILL.md 的 YAML frontmatter（上游只含 name / description /
        disable-model-invocation 三个字段，属 Cursor 的调用开关，不是原则正文）。
 
