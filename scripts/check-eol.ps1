@@ -19,27 +19,39 @@ if ($workSize -ne $blobSize) {
     exit 1
 }
 
-# ② 全新 clone 读字节数
+# ② 全新检出后读字节数
+# 用「临时索引 + checkout-index」代替 git clone：两条路都走 git 的 checkout 转换
+# （.gitattributes 的 eol 与 core.autocrlf 都生效），但不再搬运整份仓库。实测同一
+# commit 下 clone 与 checkout-index 给出同一个字节数（绿 5997 / 红 6091）。
 $tmp = Join-Path $env:TEMP 'd7-eol-check'
 if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-git clone -q $repo $tmp
-if ($LASTEXITCODE -ne 0) {
-    Write-Output "FAIL: git clone 失败"
-    exit 1
-}
-$cloneSize = -1
+$out = Join-Path $tmp 'out'
+New-Item -ItemType Directory -Path $out -Force | Out-Null
+$freshSize = -1
 try {
-    $cloneSize = (Get-Item (Join-Path $tmp $rel)).Length
-    Write-Output "clone $rel     = $cloneSize"
+    $env:GIT_INDEX_FILE = (Join-Path $tmp 'index')
+    git -C $repo read-tree HEAD
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "FAIL: git read-tree 失败"
+        exit 1
+    }
+    git -C $repo checkout-index -a --prefix="$out\"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "FAIL: git checkout-index 失败"
+        exit 1
+    }
+    $freshSize = (Get-Item (Join-Path $out $rel)).Length
+    Write-Output "checkout $rel  = $freshSize"
 }
 finally {
+    Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-# ③ clone 必须等于 blob
-if ($cloneSize -ne $blobSize) {
-    Write-Output "FAIL: clone $cloneSize -ne blob $blobSize"
+# ③ 全新检出必须等于 blob
+if ($freshSize -ne $blobSize) {
+    Write-Output "FAIL: checkout $freshSize -ne blob $blobSize"
     exit 1
 }
-Write-Output "PASS: blob / 工作树 / clone 三者一致 = $blobSize"
+Write-Output "PASS: blob / 工作树 / checkout 三者一致 = $blobSize"
 exit 0
