@@ -1,0 +1,4 @@
+# 统一换行：checkout 一律 LF，保证 clone 后字节数与 blob 一致（D7）
+# 背景：core.autocrlf=true 且无此文件时，SKILL.md 在全新 clone 后由 5997B 膨胀到 6091B，逼近 6144 上限。
+*    text=auto eol=lf
+*.md text eol=lf
