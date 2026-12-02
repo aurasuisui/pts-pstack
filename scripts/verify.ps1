@@ -266,9 +266,12 @@ function Check-SingleSource {
     }
 }
 
-# 6) D11 部署一致性：仓库改完 != 实际生效。部署目录不存在记 SKIP，不算失败。
+# 6) D12 部署一致性：仓库改完 != 实际生效。部署目录不存在记 SKIP，不算失败。
+#    比对范围 = SKILL.md + scripts/ 下顶层全部 *.ps1 / *.mjs（枚举生成，不硬编码清单）。
+#    两个方向都查：部署缺文件 FAIL，部署多出仓库没有的脚本也 FAIL —— 只查缺文件会放过旧的多余文件。
+#    只比 scripts/ 一层；部署根平铺的 .ps1/.mjs 与 scripts/ 子目录不在本项范围内。
 function Check-Deploy {
-    $row = 'D11 部署一致性'
+    $row = 'D12 部署一致性'
     try {
         if ([string]::IsNullOrEmpty($DEPLOY_DIR)) {
             Report 'FAIL' $row '拿不到用户主目录（USERPROFILE 与 GetFolderPath 都为空），无法定位部署目录；fail-closed 记 FAIL'
@@ -278,19 +281,41 @@ function Check-Deploy {
             Report 'SKIP' '部署目录不存在(尚未部署)' ('未比对；部署目录: ' + $DEPLOY_DIR + '；本项不计入失败')
             return
         }
-        $repoSkill = Join-Path $root 'SKILL.md'
-        $depSkill = Join-Path $DEPLOY_DIR 'SKILL.md'
-        if (-not (Test-Path -LiteralPath $depSkill -PathType Leaf)) {
-            Report 'FAIL' $row ('部署目录存在但缺 SKILL.md: ' + $depSkill)
-            return
+        # 比对清单两半都靠枚举：仓库加脚本不必回来改这里。SKILL.md 是唯一非 scripts/ 的项。
+        $relRepo = @('SKILL.md')
+        $relDeploy = @('SKILL.md')
+        $repoScripts = Join-Path $root 'scripts'
+        if (Test-Path -LiteralPath $repoScripts -PathType Container) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $repoScripts -File | Where-Object { $_.Extension -eq '.ps1' -or $_.Extension -eq '.mjs' } | Sort-Object Name)) {
+                $relRepo += ('scripts/' + $f.Name)
+            }
         }
-        $h1 = (Get-FileHash -LiteralPath $repoSkill -Algorithm SHA256).Hash.ToLower()
-        $h2 = (Get-FileHash -LiteralPath $depSkill -Algorithm SHA256).Hash.ToLower()
-        if ($h1 -eq $h2) {
-            Report 'PASS' $row ('SKILL.md SHA256 一致 ' + $h1.Substring(0, 16) + '...')
+        $depScripts = Join-Path $DEPLOY_DIR 'scripts'
+        if (Test-Path -LiteralPath $depScripts -PathType Container) {
+            foreach ($f in @(Get-ChildItem -LiteralPath $depScripts -File | Where-Object { $_.Extension -eq '.ps1' -or $_.Extension -eq '.mjs' } | Sort-Object Name)) {
+                $relDeploy += ('scripts/' + $f.Name)
+            }
+        }
+        # 缺文件与哈希不等都落进 $bad；部署多出来的脚本由第二个循环补，两个方向都要报。
+        $bad = @()
+        foreach ($rel in $relRepo) {
+            $repoPath = Join-Path $root $rel.Replace('/', '\')
+            $depPath = Join-Path $DEPLOY_DIR $rel.Replace('/', '\')
+            # 缺文件按「路径不是叶子」判，SKILL.md 与脚本走同一条，不另开特例；
+            # 不先判存在就交给 Get-FileHash，失败只会落进 catch 的「检查本身出错」，看不出缺的是哪个。
+            if (-not (Test-Path -LiteralPath $depPath -PathType Leaf)) { $bad += ($rel + ' (部署缺失)'); continue }
+            $h1 = (Get-FileHash -LiteralPath $repoPath -Algorithm SHA256).Hash.ToLower()
+            $h2 = (Get-FileHash -LiteralPath $depPath -Algorithm SHA256).Hash.ToLower()
+            if ($h1 -ne $h2) { $bad += ($rel + ' (仓库 ' + $h1.Substring(0, 16) + '... / 部署 ' + $h2.Substring(0, 16) + '...)') }
+        }
+        foreach ($rel in $relDeploy) {
+            if ($relRepo -notcontains $rel) { $bad += ($rel + ' (部署多余，仓库没有)') }
+        }
+        if ($bad.Count -eq 0) {
+            Report 'PASS' $row ('SKILL.md + ' + ($relRepo.Count - 1) + ' 个脚本 SHA256 一致 (' + $relRepo.Count + ' 个文件)')
         }
         else {
-            Report 'FAIL' $row ('SKILL.md SHA256 不等；仓库 ' + $h1 + ' / 部署 ' + $h2 + '（改完必须按计划 §十二 部署）')
+            Report 'FAIL' $row ($bad.Count.ToString() + ' 个文件不一致: ' + ($bad -join '; ') + '（改完必须按计划 §十二 部署）')
         }
     }
     catch {
